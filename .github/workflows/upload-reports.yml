@@ -1,0 +1,140 @@
+name: 📦 Upload Reports as GitHub Artifacts
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'Test Results/**'
+      - 'Vulnerability Test Results/**'
+      - 'k6-report.html'
+      - 'k6-summary.md'
+  workflow_dispatch:          # Allow manual trigger from Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  # ─────────────────────────────────────────────
+  # JOB 1 — Upload every report folder as a
+  #          separate, named GitHub Artifact
+  # ─────────────────────────────────────────────
+  upload_all_reports:
+    name: 📤 Upload All Test Reports
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ── HTML Reports ──────────────────────────
+      - name: Upload HTML Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HTML-Test-Reports
+          path: Test Results/HTML/
+          retention-days: 90
+          if-no-files-found: warn
+
+      # ── Excel Reports ─────────────────────────
+      - name: Upload Excel Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Excel-Test-Reports
+          path: Test Results/Excel/
+          retention-days: 90
+          if-no-files-found: warn
+
+      # ── JSON Reports ──────────────────────────
+      - name: Upload JSON Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: JSON-Test-Reports
+          path: Test Results/JSON/
+          retention-days: 90
+          if-no-files-found: warn
+
+      # ── Summary Markdown ──────────────────────
+      - name: Upload Summary Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Summary-Reports
+          path: Test Results/Summary/
+          retention-days: 90
+          if-no-files-found: warn
+
+      # ── Vulnerability / Security Reports ──────
+      - name: Upload Vulnerability Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vulnerability-Security-Reports
+          path: Vulnerability Test Results/
+          retention-days: 90
+          if-no-files-found: warn
+
+      # ── k6 Load Test HTML Report ──────────────
+      - name: Upload k6 Load Test Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: k6-Load-Test-Report
+          path: |
+            k6-report.html
+            k6-summary.md
+          retention-days: 90
+          if-no-files-found: warn
+
+      # ── Full Bundle (all formats in one zip) ──
+      - name: Upload Complete Report Bundle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RoadRescue-Complete-Report-Bundle
+          path: |
+            Test Results/
+            Vulnerability Test Results/
+            k6-report.html
+            k6-summary.md
+          retention-days: 90
+          if-no-files-found: warn
+
+      # ── Step Summary ──────────────────────────
+      - name: Publish Download Links in Step Summary
+        if: always()
+        run: |
+          echo "# 📦 RoadRescue — Artifact Download Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "All test report artifacts have been uploaded and are available for download from the **Actions → Artifacts** section of this workflow run." >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Artifact Name | Contents | Retention |" >> $GITHUB_STEP_SUMMARY
+          echo "| --- | --- | --- |" >> $GITHUB_STEP_SUMMARY
+          echo "| 📄 **HTML-Test-Reports** | All HTML dashboards & execution reports | 90 days |" >> $GITHUB_STEP_SUMMARY
+          echo "| 📊 **Excel-Test-Reports** | All .xlsx spreadsheet reports | 90 days |" >> $GITHUB_STEP_SUMMARY
+          echo "| 🗂️ **JSON-Test-Reports** | Raw JSON test result payloads | 90 days |" >> $GITHUB_STEP_SUMMARY
+          echo "| 📝 **Summary-Reports** | Consolidated Markdown summaries | 90 days |" >> $GITHUB_STEP_SUMMARY
+          echo "| 🔐 **Vulnerability-Security-Reports** | OWASP / security scan results | 90 days |" >> $GITHUB_STEP_SUMMARY
+          echo "| ⚡ **k6-Load-Test-Report** | k6 performance HTML report + summary | 90 days |" >> $GITHUB_STEP_SUMMARY
+          echo "| 📦 **RoadRescue-Complete-Report-Bundle** | All of the above in one zip | 90 days |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Build**: #\`${{ github.run_number }}\` | **Commit**: \`${{ github.sha }}\` | **Branch**: \`${{ github.ref_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          # Print file counts per folder
+          echo "## 📁 Report File Counts" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Folder | File Count |" >> $GITHUB_STEP_SUMMARY
+          echo "| --- | --- |" >> $GITHUB_STEP_SUMMARY
+          HTML_COUNT=$(find "Test Results/HTML" -type f 2>/dev/null | wc -l || echo 0)
+          EXCEL_COUNT=$(find "Test Results/Excel" -type f 2>/dev/null | wc -l || echo 0)
+          JSON_COUNT=$(find "Test Results/JSON" -type f 2>/dev/null | wc -l || echo 0)
+          SUMMARY_COUNT=$(find "Test Results/Summary" -type f 2>/dev/null | wc -l || echo 0)
+          VULN_COUNT=$(find "Vulnerability Test Results" -type f 2>/dev/null | wc -l || echo 0)
+          echo "| Test Results/HTML | $HTML_COUNT |" >> $GITHUB_STEP_SUMMARY
+          echo "| Test Results/Excel | $EXCEL_COUNT |" >> $GITHUB_STEP_SUMMARY
+          echo "| Test Results/JSON | $JSON_COUNT |" >> $GITHUB_STEP_SUMMARY
+          echo "| Test Results/Summary | $SUMMARY_COUNT |" >> $GITHUB_STEP_SUMMARY
+          echo "| Vulnerability Test Results | $VULN_COUNT |" >> $GITHUB_STEP_SUMMARY
