@@ -1,144 +1,138 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { login as apiLogin, register as apiRegister, loginWithGoogleWeb } from '../services/api';
+import {
+  login as apiLogin,
+  register as apiRegister,
+  loginWithGoogleWeb,
+  resolveGoogleRedirectResult,
+  logoutFirebase
+} from '../services/api';
 
 const AuthContext = createContext(null);
+
+const clearRoleNavigationKeys = () => {
+  localStorage.removeItem('activeRole');
+  localStorage.removeItem('dashboardType');
+  localStorage.removeItem('lastPortal');
+};
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState('');
 
-  // Load user session from localStorage on load
+  const persistSession = (authData) => {
+    localStorage.setItem('jwt_token', authData.token);
+
+    const userProfile = {
+      id: authData.id,
+      name: authData.name,
+      email: authData.email,
+      role: authData.role,
+      phone: authData.phone,
+      avatarUrl: authData.avatarUrl
+    };
+    localStorage.setItem('user', JSON.stringify(userProfile));
+
+    setToken(authData.token);
+    setUser(userProfile);
+    return userProfile;
+  };
+
+  // Load user session from localStorage and handle any pending Google redirect sign-in on load
   useEffect(() => {
-    try {
-      const savedToken = localStorage.getItem('jwt_token');
-      const savedUser = localStorage.getItem('user');
-      if (savedToken && savedUser && savedUser !== 'undefined') {
-        setToken(savedToken);
-        setUser(JSON.parse(savedUser));
+    let isMounted = true;
+
+    const initSession = async () => {
+      try {
+        const redirectProfile = await resolveGoogleRedirectResult();
+        if (redirectProfile && isMounted) {
+          clearRoleNavigationKeys();
+          persistSession(redirectProfile);
+          return;
+        }
+
+        const savedToken = localStorage.getItem('jwt_token');
+        const savedUser = localStorage.getItem('user');
+        if (savedToken && savedUser && savedUser !== 'undefined' && isMounted) {
+          setToken(savedToken);
+          setUser(JSON.parse(savedUser));
+        }
+      } catch (e) {
+        console.error('Session load error:', e);
+        if (e?.message && isMounted) {
+          setAuthError(e.message);
+        }
+        localStorage.removeItem('jwt_token');
+        localStorage.removeItem('user');
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
       }
-    } catch (e) {
-      console.error('Session load error:', e);
-      localStorage.removeItem('jwt_token');
-      localStorage.removeItem('user');
-    } finally {
-      setLoading(false);
-    }
+    };
+
+    initSession();
 
     // Setup global listener for auth session expiry (axios 401)
     const handleExpiry = () => {
       logoutUser();
     };
     window.addEventListener('auth_session_expired', handleExpiry);
-    return () => window.removeEventListener('auth_session_expired', handleExpiry);
+    return () => {
+      isMounted = false;
+      window.removeEventListener('auth_session_expired', handleExpiry);
+    };
   }, []);
 
   const loginUser = async (email, password) => {
-    setLoading(true);
+    setAuthError('');
     try {
-      localStorage.removeItem('activeRole');
-      localStorage.removeItem('dashboardType');
-      localStorage.removeItem('lastPortal');
+      clearRoleNavigationKeys();
       const response = await apiLogin(email, password);
       // Backend returns AuthResponse: { token, id, name, email, role, phone, avatarUrl }
-      const authData = response.data;
-      
-      localStorage.setItem('jwt_token', authData.token);
-      
-      const userProfile = {
-        id: authData.id,
-        name: authData.name,
-        email: authData.email,
-        role: authData.role,
-        phone: authData.phone,
-        avatarUrl: authData.avatarUrl
-      };
-      localStorage.setItem('user', JSON.stringify(userProfile));
-      
-      setToken(authData.token);
-      setUser(userProfile);
-      return userProfile;
+      return persistSession(response.data);
     } catch (error) {
       console.error('Login error:', error);
       throw error;
-    } finally {
-      setLoading(false);
     }
   };
 
   const registerUser = async (userData) => {
-    setLoading(true);
+    setAuthError('');
     try {
-      localStorage.removeItem('activeRole');
-      localStorage.removeItem('dashboardType');
-      localStorage.removeItem('lastPortal');
+      clearRoleNavigationKeys();
       const response = await apiRegister(userData);
       // If registration returns JWT immediately
       if (response.data && response.data.token) {
-        const authData = response.data;
-        localStorage.setItem('jwt_token', authData.token);
-        
-        const userProfile = {
-          id: authData.id,
-          name: authData.name,
-          email: authData.email,
-          role: authData.role,
-          phone: authData.phone,
-          avatarUrl: authData.avatarUrl
-        };
-        localStorage.setItem('user', JSON.stringify(userProfile));
-        
-        setToken(authData.token);
-        setUser(userProfile);
-        return userProfile;
+        return persistSession(response.data);
       }
       return response.data;
     } catch (error) {
       console.error('Registration error:', error);
       throw error;
-    } finally {
-      setLoading(false);
     }
   };
 
   const loginUserWithGoogle = async (role) => {
-    setLoading(true);
+    setAuthError('');
     try {
-      localStorage.removeItem('activeRole');
-      localStorage.removeItem('dashboardType');
-      localStorage.removeItem('lastPortal');
+      clearRoleNavigationKeys();
       const response = await loginWithGoogleWeb(role);
-      const authData = response.data;
-      
-      localStorage.setItem('jwt_token', authData.token);
-      
-      const userProfile = {
-        id: authData.id,
-        name: authData.name,
-        email: authData.email,
-        role: authData.role,
-        phone: authData.phone,
-        avatarUrl: authData.avatarUrl
-      };
-      localStorage.setItem('user', JSON.stringify(userProfile));
-      
-      setToken(authData.token);
-      setUser(userProfile);
-      return userProfile;
+      if (response.redirected || !response.data) {
+        return null;
+      }
+      return persistSession(response.data);
     } catch (error) {
       console.error('Google Auth error:', error);
       throw error;
-    } finally {
-      setLoading(false);
     }
   };
 
   const logoutUser = () => {
     localStorage.removeItem('jwt_token');
     localStorage.removeItem('user');
-    localStorage.removeItem('activeRole');
-    localStorage.removeItem('dashboardType');
-    localStorage.removeItem('lastPortal');
+    clearRoleNavigationKeys();
     localStorage.removeItem('adminSessionToken');
     localStorage.removeItem('adminSessionExpiry');
     localStorage.removeItem('adminUser');
@@ -146,6 +140,7 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem('rr_mechanic_profile');
     setToken(null);
     setUser(null);
+    logoutFirebase().catch(() => {});
   };
 
   const updatePhoneInSession = (newPhone, newAvatar, newName) => {
@@ -174,7 +169,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, loginUser, registerUser, loginUserWithGoogle, logoutUser, updatePhoneInSession, updateRoleInSession }}>
+    <AuthContext.Provider value={{ user, token, loading, authError, clearAuthError: () => setAuthError(''), loginUser, registerUser, loginUserWithGoogle, logoutUser, updatePhoneInSession, updateRoleInSession }}>
       {!loading && children}
     </AuthContext.Provider>
   );

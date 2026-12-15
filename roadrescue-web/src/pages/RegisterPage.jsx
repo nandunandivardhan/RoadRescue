@@ -17,17 +17,20 @@ const RegisterPage = () => {
   const [success, setSuccess] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const { registerUser, token, user, loginUserWithGoogle } = useAuth();
+  const { registerUser, token, user, loginUserWithGoogle, authError, clearAuthError } = useAuth();
   const navigate = useNavigate();
 
-  // Redirect if logged in
+  // Redirect if logged in, or display redirect auth error if any
   useEffect(() => {
     if (token && user) {
       if (user.role === 'ADMIN') navigate('/admin');
       else if (user.role === 'MECHANIC') navigate('/mechanic');
       else navigate('/dashboard');
+    } else if (authError) {
+      setError(authError);
+      clearAuthError();
     }
-  }, [token, user]);
+  }, [token, user, authError]);
 
   const redirectUser = (role) => {
     if (role === 'ADMIN') {
@@ -85,7 +88,9 @@ const RegisterPage = () => {
     setIsSubmitting(true);
     try {
       const loggedUser = await loginUserWithGoogle(role);
-      redirectUser(loggedUser.role);
+      if (loggedUser) {
+        redirectUser(loggedUser.role);
+      }
     } catch (err) {
       setError(err.message || 'Google Sign-In failed');
     } finally {

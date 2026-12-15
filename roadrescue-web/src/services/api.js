@@ -7,7 +7,9 @@ import {
   createUserWithEmailAndPassword, 
   signOut,
   GoogleAuthProvider,
-  signInWithPopup
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult
 } from 'firebase/auth';
 import { 
   collection, 
@@ -147,14 +149,13 @@ export const register = async (userData) => {
   }
 };
 
-// Web exclusive helper for Google Authentication Popup
-export const loginWithGoogleWeb = async (role) => {
-  const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: 'select_account' });
-  
-  const credentials = await signInWithPopup(auth, provider);
-  const firebaseUser = credentials.user;
+const PENDING_GOOGLE_ROLE_KEY = 'rr_pending_google_role';
 
+/**
+ * Syncs a Firebase-authenticated Google user into Firestore (`users` & `mechanics`)
+ * and returns the normalized session payload.
+ */
+const completeGoogleSignIn = async (firebaseUser, role) => {
   const userDocRef = doc(db, 'users', firebaseUser.uid);
   const userDoc = await getDoc(userDocRef);
 
@@ -240,6 +241,57 @@ export const loginWithGoogleWeb = async (role) => {
   }
 
   return { data: profile };
+};
+
+const formatGoogleAuthError = (error) => {
+  const code = error?.code || '';
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+  if (code === 'auth/unauthorized-domain') {
+    return new Error(`Google Sign-In is not authorized for "${host}". Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains.`);
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return new Error('Google Sign-In was cancelled before completion.');
+  }
+  return error;
+};
+
+// Web exclusive helper for Google Authentication Popup (with redirect fallback if popups are blocked)
+export const loginWithGoogleWeb = async (role) => {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+
+  try {
+    const credentials = await signInWithPopup(auth, provider);
+    return await completeGoogleSignIn(credentials.user, role);
+  } catch (error) {
+    if (error?.code === 'auth/popup-blocked') {
+      sessionStorage.setItem(PENDING_GOOGLE_ROLE_KEY, role || 'customer');
+      await signInWithRedirect(auth, provider);
+      return { data: null, redirected: true };
+    }
+    throw formatGoogleAuthError(error);
+  }
+};
+
+export const resolveGoogleRedirectResult = async () => {
+  if (!USE_FIREBASE_WEB) return null;
+  try {
+    const result = await getRedirectResult(auth);
+    if (!result?.user) return null;
+    const savedRole = sessionStorage.getItem(PENDING_GOOGLE_ROLE_KEY) || 'customer';
+    sessionStorage.removeItem(PENDING_GOOGLE_ROLE_KEY);
+    const response = await completeGoogleSignIn(result.user, savedRole);
+    return response.data;
+  } catch (error) {
+    sessionStorage.removeItem(PENDING_GOOGLE_ROLE_KEY);
+    throw formatGoogleAuthError(error);
+  }
+};
+
+export const logoutFirebase = async () => {
+  if (USE_FIREBASE_WEB) {
+    await signOut(auth);
+  }
 };
 
 /**

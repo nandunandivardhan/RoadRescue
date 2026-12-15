@@ -48,6 +48,9 @@ jobs:
         # 1. Copy Web Application dist to site root
         if [ -d "roadrescue-web/dist" ]; then
           cp -r roadrescue-web/dist/* site/
+          if [ -f "site/index.html" ]; then
+            cp site/index.html site/404.html
+          fi
         fi
 
         # 2. Copy Android APK for direct browser download
